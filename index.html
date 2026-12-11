@@ -199,7 +199,7 @@ const FORMAT="Pembahasan:\n- \n\nKendala:\n- \n\nRencana berikutnya:\n- ";
 
 // terjemahan otomatis: Claude di claude.ai, penerjemah bawaan Chrome di tempat lain
 const ARAH={"id-en":"Indonesia ke Inggris","en-id":"Inggris ke Indonesia"},NAMA={id:"Indonesia",en:"Inggris"};
-let trOn=false,trDir="id-en",trBusy=false,trTimer;
+let trOn=false,trDir="id-en",trBusy=false,trTimer=0;
 const trCache=new Map(),penerjemah=new Map();
 async function mesin(baris,dir){
   const[dari,ke]=dir.split("-");
@@ -213,6 +213,9 @@ async function mesin(baris,dir){
   const hasil=[];
   for(const b of baris)hasil.push(await penerjemah.get(dir).translate(b));
   return hasil;
+}
+function jadwalkan(){
+  if(!trTimer)trTimer=setTimeout(()=>{trTimer=0;terjemahkan()},sample?2500:400);
 }
 async function terjemahkan(){
   const t=$("catatan");
@@ -229,22 +232,26 @@ async function terjemahkan(){
         :"Terjemahan belum berhasil. Matikan lalu nyalakan lagi untuk mencoba.";
       return;
     }
-    trBusy=false;return terjemahkan();
+    trBusy=false;
   }
+  const kini=$("catatan");
+  if(!trOn||!kini)return;
+  if(dir!==trDir)return terjemahkan();
+  // tampilkan teks yang baru diterjemahkan dulu, ketikan sesudahnya menyusul
   $("hasil").textContent=lines.map(l=>trCache.get(dir+l)??l).join("\n");
   $("trStatus").textContent="";
+  if(kini.value!==lines.join("\n"))jadwalkan();
 }
 function panelTerjemahan(){
   if(trOn)setTimeout(terjemahkan);
   return h("div",null,
-    h("h3",null,"Terjemahan"),
-    h("label",{htmlFor:"arah"},"Arah bahasa"),
-    h("select",{id:"arah",onchange:e=>{trDir=e.target.value;terjemahkan()}},...Object.entries(ARAH).map(([v,n])=>h("option",{value:v,selected:v===trDir},n))),
+    trOn&&h("h3",{style:"margin-top:16px"},"Terjemahan"),
+    trOn&&h("p",{id:"hasil",className:"pre"}),
+    trOn&&h("p",{className:"muted",id:"trStatus",role:"status"}),
     h("div",{className:"row"},
       h("button",{ariaPressed:String(trOn),className:trOn?"primary":"",onclick:()=>{trOn=!trOn;render();}},trOn?"Matikan terjemahan otomatis":"Nyalakan terjemahan otomatis"),
-      trOn&&h("button",{onclick:async e=>{const b=e.target;try{await navigator.clipboard.writeText($("hasil").textContent);b.textContent="Terjemahan tersalin"}catch{b.textContent="Blok teksnya untuk menyalin"}}},"Salin terjemahan")),
-    trOn&&h("p",{className:"muted",id:"trStatus",role:"status"}),
-    trOn&&h("p",{id:"hasil",className:"pre"}));
+      h("select",{id:"arah",ariaLabel:"Arah bahasa",style:"width:auto",onchange:e=>{trDir=e.target.value;terjemahkan()}},...Object.entries(ARAH).map(([v,n])=>h("option",{value:v,selected:v===trDir},n))),
+      trOn&&h("button",{onclick:async e=>{const b=e.target;try{await navigator.clipboard.writeText($("hasil").textContent);b.textContent="Terjemahan tersalin"}catch{b.textContent="Blok teksnya untuk menyalin"}}},"Salin terjemahan")));
 }
 
 const busy=new Set(),fails=new Map();
@@ -300,14 +307,14 @@ function notulenView(m){
     h("p",{className:"muted"},`${fmt(m.mulai,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}, ${m.mulai.slice(11)}`),
     h("div",{className:"row"},h("button",{onclick:()=>go("m",m.id)},"Lihat rapat")),
     h("label",{htmlFor:"catatan"},"Ketik jalannya rapat, atau tempel transkrip Google Meet. Tersimpan otomatis."),
-    h("textarea",{id:"catatan",value:m.catatan,maxLength:60000,style:"min-height:240px",oninput:e=>{put({...items.get(m.id),catatan:e.target.value});clearTimeout(trTimer);trTimer=setTimeout(terjemahkan,1200)}}),
+    h("textarea",{id:"catatan",value:m.catatan,maxLength:60000,style:"min-height:160px",oninput:e=>{put({...items.get(m.id),catatan:e.target.value});if(trOn)jadwalkan()}}),
+    panelTerjemahan(),
     h("div",{className:"row"},
       h("button",{onclick:()=>sisip(m.id,`[${stamp(new Date()).slice(11)}] `)},"Catat jam"),
       h("button",{onclick:()=>sisip(m.id,FORMAT)},"Isi format notulen"),
       downloads&&h("button",{onclick:async()=>{
         try{await downloads.save({filename:`notulen-${m.mulai.slice(0,10)}.txt`,data:notulen(items.get(m.id))});note("")}
         catch(e){if(e.code!=="declined")note("Notulen tidak bisa diunduh di sini. Salin teksnya dari kolom Notulen.")}}},"Unduh notulen")),
-    panelTerjemahan(),
     h("div",{className:"row"},sample?h("button",{className:"primary",disabled:busy.has(m.id),onclick:()=>{
         if(!$("catatan").value.trim()){fails.set(m.id,"Isi dulu catatan atau transkripnya.");render();return}
         recap(m.id)}},busy.has(m.id)?"Menyusun recap…":r?"Buat ulang recap":"Buat recap"):h("p",{className:"muted"},"Recap otomatis tidak tersedia di tampilan ini. Buka lewat claude.ai.")),

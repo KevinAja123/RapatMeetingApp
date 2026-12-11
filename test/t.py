@@ -84,6 +84,10 @@ with sync_playwright() as p:
     for init in (claude,"localStorage.clear();window.Translator={create:async()=>({translate:async x=>'EN '+x})}"):
         pg=notulen(init);pg.get_by_text('EN halo').wait_for()
         assert pg.inner_text('#hasil').startswith('EN halo\n-')
+    # tetap muncul selama masih mengetik tanpa jeda
+    pg=notulen("localStorage.clear();window.Translator={create:async()=>({translate:async x=>'EN '+x})}")
+    pg.locator('#catatan').press_sequentially('terus mengetik tanpa berhenti sama sekali',delay=80)
+    assert 'EN - terus' in pg.inner_text('#hasil'),pg.inner_text('#hasil')
     pg=notulen("localStorage.clear();delete window.Translator;delete self.constructor.prototype.Translator");pg.get_by_text('belum bisa menerjemahkan').wait_for()
     print('terjemahan ok')
     b.close()
