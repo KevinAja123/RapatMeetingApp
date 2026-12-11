@@ -74,4 +74,16 @@ with sync_playwright() as p:
     with pg.expect_download() as d: pg.get_by_role('button',name='Unduh notulen').click()
     assert d.value.suggested_filename.startswith('notulen-')
     print('lokal ok')
+    # terjemahan otomatis: lewat Claude, lewat Chrome, dan tanpa dukungan
+    def notulen(init):
+        pg=b.new_page();pg.add_init_script(init);pg.goto(url)
+        pg.get_by_role('button',name='Tambah rapat').click();pg.fill('#judul','T');pg.get_by_role('button',name='Simpan rapat').click()
+        pg.get_by_role('button',name='Buka notulen',exact=True).click();pg.get_by_role('button',name='Nyalakan terjemahan otomatis').click()
+        pg.locator('#catatan').press_sequentially('halo\n- ');return pg
+    claude=mock.replace("sample:{json:async()=>(","sample:{json:async q=>q.startsWith('Terjemahkan')?JSON.parse(q.split('\\n')[1]).map(x=>'EN '+x):(")
+    for init in (claude,"localStorage.clear();window.Translator={create:async()=>({translate:async x=>'EN '+x})}"):
+        pg=notulen(init);pg.get_by_text('EN halo').wait_for()
+        assert pg.inner_text('#hasil').startswith('EN halo\n-')
+    pg=notulen("localStorage.clear();delete window.Translator;delete self.constructor.prototype.Translator");pg.get_by_text('belum bisa menerjemahkan').wait_for()
+    print('terjemahan ok')
     b.close()
