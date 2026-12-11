@@ -1,0 +1,39 @@
+import pathlib
+from playwright.sync_api import sync_playwright
+mock="""
+const store=window.store=new Map();let cb;
+const snap=()=>({docs:[...store].map(([id,v])=>({id,data:()=>structuredClone(v)}))});
+const col={doc:id=>({set:async v=>{store.set(id,structuredClone(v));cb(snap())},delete:async()=>{store.delete(id);cb(snap())}}),onSnapshot:f=>{cb=f;setTimeout(()=>f(snap()))}};
+window.claude={use:async n=>({downloads:{save:async r=>{window.saved=r}},db:{collection:()=>col},user:{id:async()=>'u1'},sample:{json:async()=>({ringkasan:'Tim sepakat <b>rilis</b> Senin.',keputusan:['Rilis Senin'],tugas:[{apa:'Kirim laporan',siapa:'Budi',tenggat:'2020-01-01'}]})}})[n]};
+"""
+with sync_playwright() as p:
+    b=p.chromium.launch()
+    for w in (375,1280):
+        pg=b.new_page(viewport={'width':w,'height':900});errs=[]
+        pg.on('pageerror',lambda e:errs.append(str(e)))
+        pg.add_init_script(mock); pg.goto((pathlib.Path(__file__).parent.parent/'index.html').as_uri())
+        pg.get_by_role('button',name='Tambah rapat').click()
+        pg.fill('#judul','Rapat mingguan, operasional'); pg.fill('#lokasi','Ruang Melati'); pg.fill('#link','meet.google.com/abc-defg-hij')
+        pg.fill('#agenda','Target minggu ini'); pg.get_by_role('button',name='Simpan rapat').click()
+        pg.fill('#catatan','Budi kirim laporan'); pg.get_by_role('button',name='Buat recap').click()
+        pg.get_by_text('Terlambat ·').wait_for()
+        pg.get_by_role('button',name='Buat ulang recap').click(); pg.wait_for_timeout(200)
+        assert pg.get_by_role('checkbox').count()==1
+        assert pg.get_by_text('<b>rilis</b>').count()==1
+        assert 'calendar.google.com' in pg.get_by_role('link',name='Pasang pengingat di Google Calendar').get_attribute('href')
+        pg.get_by_role('button',name='Unduh pengingat (.ics)').click()
+        f=pg.evaluate('saved.data'); assert f.count('BEGIN:VALARM')==2 and r'mingguan\, operasional' in f and 'DTSTART:2' in f,f
+        assert pg.get_by_role('link',name='Ingatkan').count()==1
+        pg.get_by_role('button',name='Isi format notulen').click(); pg.get_by_role('button',name='Catat jam').click()
+        pg.keyboard.type('mulai'); pg.wait_for_timeout(100)
+        assert 'mulai' in pg.evaluate('[...items.values()].find(x=>x.type=="meeting").catatan')
+        assert 'mulai' in pg.evaluate('(async()=>0, [...store.values()].find(x=>x.type=="meeting").catatan)')
+        pg.get_by_role('button',name='Unduh notulen').click()
+        n=pg.evaluate('saved.data'); assert 'NOTULEN:' in n and 'Pembahasan:' in n and '- [ ] Kirim laporan' in n,n
+        assert pg.evaluate('document.documentElement.scrollWidth')<=w
+        pg.get_by_role('button',name='Tindak lanjut',exact=True).click(); pg.get_by_role('checkbox').check()
+        assert pg.get_by_text('Terlambat ·').count()==0
+        pg.get_by_role('button',name='Rapat',exact=True).click()
+        assert not errs,errs
+        print(w,'ok')
+    b.close()
