@@ -4,8 +4,8 @@ Aplikasi pribadi untuk jadwal rapat, pengingat lewat kalender HP, tab notulen, r
 
 ## Penting
 
-Penyimpanan data, recap otomatis, dan unduh file hanya jalan saat halaman ini dibuka sebagai artifact di claude.ai.
-Dibuka langsung atau lewat GitHub Pages, aplikasi berjalan dalam mode coba: **data hilang saat halaman ditutup**.
+Di claude.ai, data tersimpan di akun dan recap otomatis tersedia.
+Di tempat lain (Vercel, GitHub Pages, file lokal), data hanya tersimpan di browser itu, tidak tersinkron, dan tanpa recap otomatis.
 
 ## Tes
 

@@ -96,14 +96,24 @@ function ics(m){
 const meetUrl=s=>{s=(s||"").trim();if(s&&!/^https?:\/\//i.test(s))s="https://"+s;return s.replace(/^http:/i,"https:")};
 const ext=(href,text,cls="btn")=>h("a",{className:cls,href,target:"_blank",rel:"noopener"},text);
 
+const unduhBiasa={save:async({filename,data})=>{const a=h("a",{href:URL.createObjectURL(new Blob([data])),download:filename});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}};
 let items=new Map(),view="m",sel=null,col=null,sample=null,downloads=null,loaded=false;
 const queue=new Map(),pending=new Map(),waiting=new Set(),failed=new Set();
 const saveNote=()=>note(failed.size?"Perubahan belum tersimpan. Unduh notulen sebagai cadangan, cek koneksi, lalu ubah sekali lagi.":"");
 const all=t=>[...items.values()].filter(x=>x.type===t);
 
 function note(msg){$("notice").textContent=msg||""}
+// di luar claude.ai (mis. Vercel) data disimpan di browser ini saja
+// shortcut: dua tab sekaligus saling menimpa; pakai database kalau perlu sinkron
+const LOKAL="agenda-rapat";
+const DI_BROWSER="Data hanya tersimpan di browser ini dan tidak tersinkron ke perangkat lain. Recap otomatis tersedia lewat claude.ai.";
+function simpanLokal(){
+  try{localStorage.setItem(LOKAL,JSON.stringify([...items.values()]));note(DI_BROWSER)}
+  catch{note("Perubahan belum tersimpan karena penyimpanan browser penuh atau diblokir. Unduh atau salin notulen sebagai cadangan.")}
+}
 function write(id){
-  if(!col||waiting.has(id))return;
+  if(!col)return simpanLokal();
+  if(waiting.has(id))return;
   waiting.add(id);
   pending.set(id,(pending.get(id)||0)+1);
   const next=(queue.get(id)||Promise.resolve()).then(()=>{waiting.delete(id);return items.has(id)?col.doc(id).set(items.get(id)):col.doc(id).delete()})
@@ -325,10 +335,13 @@ render();
 (async()=>{
   const use=n=>window.claude?window.claude.use(n):Promise.resolve(null);
   use("sample").then(s=>{sample=s;if(!typing())render()});
-  use("downloads").then(d=>{downloads=d;if(!typing())render()});
+  use("downloads").then(d=>{downloads=d||(window.claude?null:unduhBiasa);if(!typing())render()});
   const[db,user]=await Promise.all([use("db"),use("user")]);
   const id=db&&user&&await user.id();
-  if(!id){loaded=true;note("Mode coba: data hilang saat halaman ditutup. Buka dan masuk lewat claude.ai agar tersimpan.");render();return}
+  if(!id){
+    try{for(const x of JSON.parse(localStorage.getItem(LOKAL))||[])items.set(x.id,x);note(DI_BROWSER)}
+    catch{note("Penyimpanan browser tidak bisa dibaca. Data baru mungkin tidak tersimpan.")}
+    loaded=true;render();return}
   col=db.collection("data/users/"+id);
   const timer=setTimeout(()=>note("Data belum termuat. Cek koneksi, lalu muat ulang halaman."),10000);
   col.onSnapshot(q=>{

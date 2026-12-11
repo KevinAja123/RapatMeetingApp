@@ -65,4 +65,13 @@ with sync_playwright() as p:
     pg.evaluate("col.doc=window.real;col.doc('lain').set({type:'task',apa:'x',selesai:false,tenggat:'',siapa:''})");pg.wait_for_timeout(100)
     assert pg.evaluate(one+'.catatan')=='belum terkirim', '3 catatan gagal-simpan tetap ada di layar'
     print('regresi ok')
+    # tanpa claude.ai: data bertahan setelah muat ulang
+    pg=b.new_page();pg.goto(url)
+    pg.get_by_role('button',name='Tambah rapat').click();pg.fill('#judul','Lokal');pg.get_by_role('button',name='Simpan rapat').click()
+    pg.get_by_role('button',name='Buka notulen',exact=True).click();pg.fill('#catatan','tetap ada')
+    pg.reload();pg.get_by_role('button',name='Notulen',exact=True).click();pg.get_by_role('button',name='Lokal').click()
+    assert pg.input_value('#catatan')=='tetap ada'
+    with pg.expect_download() as d: pg.get_by_role('button',name='Unduh notulen').click()
+    assert d.value.suggested_filename.startswith('notulen-')
+    print('lokal ok')
     b.close()
