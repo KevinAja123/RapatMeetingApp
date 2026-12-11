@@ -31,7 +31,7 @@ textarea{min-height:120px;resize:vertical}
 .cols3{display:grid;gap:0 16px;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
 .muted{color:var(--muted);font-size:14px}
 .warn{color:var(--warn);font-weight:600}
-header{display:flex;flex-wrap:wrap;gap:16px;align-items:end;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:16px}
+nav{flex-wrap:wrap}header{display:flex;flex-wrap:wrap;gap:16px;align-items:end;justify-content:space-between;border-bottom:2px solid var(--ink);padding-bottom:16px}
 nav{display:flex;gap:8px}
 nav button[aria-current="page"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 #notice:not(:empty){border-left:4px solid var(--warn);padding:8px 12px;margin-top:16px}
@@ -66,6 +66,7 @@ li{border-bottom:1px solid var(--line)}
 </svg><div><h1>Agenda Rapat</h1><div class="muted" id="today"></div></div></div>
   <nav aria-label="Bagian">
     <button id="tabM">Rapat</button>
+    <button id="tabN">Notulen</button>
     <button id="tabT">Tindak lanjut</button>
   </nav>
 </header>
@@ -125,6 +126,7 @@ function taskRow(t){
     h("input",{type:"checkbox",id:"c"+t.id,checked:t.selesai,onchange:e=>{put({...t,selesai:e.target.checked});render()}}),
     h("label",{htmlFor:"c"+t.id},h("span",null,t.apa),h("span",{className:"muted",style:"display:block"},late&&h("span",{className:"warn"},"Terlambat · "),info)),
     t.tenggat&&!t.selesai&&ext(gcal(t.apa,t.tenggat+"T09:00",t.tenggat+"T09:15",t.siapa),"Ingatkan"),
+    view==="t"&&m&&h("button",{ariaLabel:"Buka notulen: "+m.judul,onclick:()=>go("n",m.id)},"Notulen"),
     h("button",{className:"danger",ariaLabel:"Hapus tugas: "+t.apa,onclick:()=>{drop(t.id);render()}},"Hapus"));
 }
 const sortTasks=a=>a.sort((x,y)=>x.selesai-y.selesai||(x.tenggat||"9").localeCompare(y.tenggat||"9"));
@@ -206,7 +208,7 @@ Judul: ${m.judul}\nTanggal rapat: ${m.mulai.slice(0,10)}\nPeserta: ${m.peserta}\
 }
 
 function meetingView(m){
-  const r=m.recap,tasks=sortTasks(all("task").filter(t=>t.rapat===m.id));
+  const open=all("task").filter(t=>t.rapat===m.id&&!t.selesai).length;
   let confirmDel=false;
   return h("div",null,
     h("h2",null,m.judul),
@@ -223,6 +225,19 @@ function meetingView(m){
     m.link&&h("p",{className:"muted pre"},m.link),
     m.agenda&&h("h3",null,"Agenda"),m.agenda&&h("p",{className:"pre"},m.agenda),
     h("h3",null,"Notulen"),
+    h("p",null,(m.recap?"Sudah ada recap.":m.catatan.trim()?"Catatan sudah diisi.":"Belum ada catatan.")+(open?` ${open} tindak lanjut belum selesai.`:"")),
+    h("div",{className:"row"},h("button",{onclick:()=>go("n",m.id)},"Buka notulen")),
+    h("div",{className:"row",style:"margin-top:48px"},h("button",{className:"danger",onclick:e=>{
+        if(!confirmDel){confirmDel=true;e.target.textContent="Ya, hapus rapat dan tugasnya";return}
+        all("task").filter(t=>t.rapat===m.id).forEach(t=>drop(t.id));drop(m.id);go("m")}},"Hapus rapat")));
+}
+
+function notulenView(m){
+  const r=m.recap,tasks=sortTasks(all("task").filter(t=>t.rapat===m.id));
+  return h("div",null,
+    h("h2",null,m.judul),
+    h("p",{className:"muted"},`${fmt(m.mulai,{weekday:"long",day:"numeric",month:"long",year:"numeric"})}, ${m.mulai.slice(11)}`),
+    h("div",{className:"row"},h("button",{onclick:()=>go("m",m.id)},"Lihat rapat")),
     h("label",{htmlFor:"catatan"},"Ketik jalannya rapat, atau tempel transkrip Google Meet. Tersimpan otomatis."),
     h("textarea",{id:"catatan",value:m.catatan,maxLength:60000,style:"min-height:240px",oninput:e=>{put({...items.get(m.id),catatan:e.target.value})}}),
     h("div",{className:"row"},
@@ -242,10 +257,7 @@ function meetingView(m){
         catch{b.parentNode.after(h("textarea",{value:t,readOnly:true,ariaLabel:"Teks recap, salin manual"}));b.disabled=true}}},"Salin recap")),
     h("h3",null,"Tindak lanjut"),
     h("ul",null,...tasks.map(taskRow)),
-    taskForm(m.id),
-    h("div",{className:"row",style:"margin-top:48px"},h("button",{className:"danger",onclick:e=>{
-        if(!confirmDel){confirmDel=true;e.target.textContent="Ya, hapus rapat dan tugasnya";return}
-        all("task").filter(t=>t.rapat===m.id).forEach(t=>drop(t.id));drop(m.id);go("m")}},"Hapus rapat")));
+    taskForm(m.id));
 }
 
 const back=()=>h("button",{id:"back",onclick:()=>go(view)},"Kembali ke daftar");
@@ -254,12 +266,12 @@ function meetingList(){
   const now=stamp(new Date()),ms=all("meeting");
   const up=ms.filter(m=>end(m)>=now).sort((a,b)=>a.mulai.localeCompare(b.mulai));
   const past=ms.filter(m=>end(m)<now).sort((a,b)=>b.mulai.localeCompare(a.mulai));
-  const row=m=>h("li",null,h("button",{className:"item",ariaCurrent:String(sel===m.id),onclick:()=>go("m",m.id)},
+  const row=m=>h("li",null,h("button",{className:"item",ariaCurrent:String(sel===m.id),onclick:()=>go(view,m.id)},
     h("span",{className:"time"},m.mulai.slice(11),h("span",{className:"muted",style:"display:block"},fmt(m.mulai,{day:"numeric",month:"short"}))),
-    h("span",null,h("b",null,m.judul),h("span",{className:"muted"},m.lokasi?m.lokasi+" · ":"",m.recap?"Sudah ada recap":end(m)<now?"Belum ada recap":m.durasi+" menit"))));
-  return [h("button",{className:"primary",disabled:!loaded,onclick:()=>go("m","new")},"Tambah rapat"),
+    h("span",null,h("b",null,m.judul),h("span",{className:"muted"},m.lokasi?m.lokasi+" · ":"",m.recap?"Sudah ada recap":view==="n"?(m.catatan.trim()?"Ada catatan":"Belum ada catatan"):end(m)<now?"Belum ada recap":m.durasi+" menit"))));
+  return [view==="m"&&h("button",{className:"primary",disabled:!loaded,onclick:()=>go("m","new")},"Tambah rapat"),
     !loaded&&h("p",{className:"muted"},"Memuat rapat…"),
-    loaded&&!ms.length&&h("p",null,"Belum ada rapat. Tambahkan rapat pertama untuk mulai mencatat agenda dan recap."),
+    loaded&&!ms.length&&h("p",null,view==="n"?"Belum ada notulen. Tambahkan rapat dulu di tab Rapat.":"Belum ada rapat. Tambahkan rapat pertama untuk mulai mencatat agenda dan recap."),
     up.length>0&&h("h3",null,"Akan datang"),h("ul",null,...up.map(row)),
     past.length>0&&h("h3",null,"Sudah lewat"),h("ul",null,...past.map(row))];
 }
@@ -277,6 +289,7 @@ function remind(){
 function render(){
   $("today").textContent=new Date().toLocaleDateString("id-ID",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
   $("tabM").setAttribute("aria-current",view==="m"?"page":"false");
+  $("tabN").setAttribute("aria-current",view==="n"?"page":"false");
   $("tabT").setAttribute("aria-current",view==="t"?"page":"false");
   remind();
   const main=document.querySelector("main");
@@ -293,16 +306,20 @@ function render(){
   $("list").replaceChildren(...meetingList().filter(Boolean));
   const m=items.get(sel);
   if(sel==="new")$("detail").replaceChildren(back(),meetingForm());
-  else if(m)$("detail").replaceChildren(back(),meetingView(m));
-  else $("detail").replaceChildren(h("p",{className:"muted"},"Pilih rapat di daftar untuk melihat agenda, recap, dan tindak lanjutnya."));
+  else if(m)$("detail").replaceChildren(back(),(view==="n"?notulenView:meetingView)(m));
+  else $("detail").replaceChildren(h("p",{className:"muted"},view==="n"?"Pilih rapat di daftar untuk membuka notulennya.":"Pilih rapat di daftar untuk melihat jadwal dan agendanya."));
 }
 
 // data dari perangkat lain tidak boleh menimpa kolom yang sedang diketik
 const typing=()=>sel==="new"||!!document.activeElement.closest("form,textarea")||!!$("judul");
 
-$("tabM").onclick=()=>go("m");
-$("tabT").onclick=()=>go("t");
-setInterval(remind,30000);
+const keep=()=>sel==="new"?null:sel;
+$("tabM").onclick=()=>go("m",keep());
+$("tabN").onclick=()=>go("n",keep());
+$("tabT").onclick=()=>go("t",keep());
+const clock=()=>today()+all("meeting").filter(m=>end(m)<stamp(new Date())).length;
+let seen=clock();
+setInterval(()=>{const k=clock();if(k!==seen&&!typing()){seen=k;render()}else remind()},30000);
 render();
 
 (async()=>{

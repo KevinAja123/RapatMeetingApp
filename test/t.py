@@ -15,14 +15,17 @@ with sync_playwright() as p:
         pg.get_by_role('button',name='Tambah rapat').click()
         pg.fill('#judul','Rapat mingguan, operasional'); pg.fill('#lokasi','Ruang Melati'); pg.fill('#link','meet.google.com/abc-defg-hij')
         pg.fill('#agenda','Target minggu ini'); pg.get_by_role('button',name='Simpan rapat').click()
+        pg.get_by_role('button',name='Notulen',exact=True).click()
         pg.fill('#catatan','Budi kirim laporan'); pg.get_by_role('button',name='Buat recap').click()
         pg.get_by_text('Terlambat ·').wait_for()
         pg.get_by_role('button',name='Buat ulang recap').click(); pg.wait_for_timeout(200)
         assert pg.get_by_role('checkbox').count()==1
         assert pg.get_by_text('<b>rilis</b>').count()==1
+        pg.get_by_role('button',name='Rapat',exact=True).click()
         assert 'calendar.google.com' in pg.get_by_role('link',name='Pasang pengingat di Google Calendar').get_attribute('href')
         pg.get_by_role('button',name='Unduh pengingat (.ics)').click()
         f=pg.evaluate('saved.data'); assert f.count('BEGIN:VALARM')==2 and r'mingguan\, operasional' in f and 'DTSTART:2' in f,f
+        pg.get_by_role('button',name='Notulen',exact=True).click()
         assert pg.get_by_role('link',name='Ingatkan').count()==1
         pg.get_by_role('button',name='Isi format notulen').click(); pg.get_by_role('button',name='Catat jam').click()
         pg.keyboard.type('mulai'); pg.wait_for_timeout(100)
@@ -34,6 +37,12 @@ with sync_playwright() as p:
         pg.get_by_role('button',name='Tindak lanjut',exact=True).click(); pg.get_by_role('checkbox').check()
         assert pg.get_by_text('Terlambat ·').count()==0
         pg.get_by_role('button',name='Rapat',exact=True).click()
+        pg.get_by_role('button',name='Tindak lanjut',exact=True).click()
+        pg.get_by_role('button',name='Buka notulen: Rapat mingguan, operasional').click()
+        assert pg.locator('#catatan').is_visible()
+        pg.get_by_role('button',name='Lihat rapat').click(); pg.get_by_role('button',name='Buka notulen',exact=True).click()
+        assert pg.locator('#catatan').is_visible()
+        assert pg.evaluate('document.documentElement.scrollWidth')<=w
         assert not errs,errs
         print(w,'ok')
     base=mock;url=(pathlib.Path(__file__).parent.parent/'index.html').as_uri()
@@ -43,7 +52,7 @@ with sync_playwright() as p:
         pg.get_by_role('button',name='Tambah rapat').click();pg.fill('#judul',n);pg.get_by_role('button',name='Simpan rapat').click()
     one="[...items.values()].find(x=>x.type=='meeting')"
     # 1: ubah rapat setelah mengetik notulen
-    pg=page(base);new(pg,'A');pg.fill('#catatan','notulen penting');pg.get_by_role('button',name='Ubah rapat').click();pg.get_by_role('button',name='Simpan rapat').click()
+    pg=page(base);new(pg,'A');pg.get_by_role('button',name='Notulen',exact=True).click();pg.fill('#catatan','notulen penting');pg.get_by_role('button',name='Lihat rapat').click();pg.get_by_role('button',name='Ubah rapat').click();pg.get_by_role('button',name='Simpan rapat').click()
     assert pg.evaluate(one+'.catatan')=='notulen penting', '1 notulen bertahan setelah Ubah rapat'
     # 2: menambah sebelum data termuat
     pg=page(base.replace("window.claude={use:async n=>(","window.claude={use:async n=>(n==='db'&&await new Promise(r=>setTimeout(r,1500)),"));
@@ -51,7 +60,7 @@ with sync_playwright() as p:
     assert not btn.is_enabled(), 'tombol harus terkunci sampai data termuat'
     
     # 3: simpan gagal lalu ada pembaruan dari server
-    pg=page(base);new(pg,'A');pg.wait_for_timeout(100)
+    pg=page(base);new(pg,'A');pg.get_by_role('button',name='Notulen',exact=True).click();pg.wait_for_timeout(100)
     pg.evaluate("window.real=col.doc;col.doc=id=>({set:async()=>{throw 1},delete:async()=>{throw 1}})");pg.fill('#catatan','belum terkirim');pg.wait_for_timeout(100)
     pg.evaluate("col.doc=window.real;col.doc('lain').set({type:'task',apa:'x',selesai:false,tenggat:'',siapa:''})");pg.wait_for_timeout(100)
     assert pg.evaluate(one+'.catatan')=='belum terkirim', '3 catatan gagal-simpan tetap ada di layar'

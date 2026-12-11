@@ -1,6 +1,6 @@
 # Agenda Rapat
 
-Aplikasi pribadi untuk jadwal rapat, pengingat lewat kalender HP, notulen, recap, dan tindak lanjut. Satu file: `index.html`.
+Aplikasi pribadi untuk jadwal rapat, pengingat lewat kalender HP, tab notulen, recap, dan tindak lanjut. Satu file: `index.html`.
 
 ## Penting
 
