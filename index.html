@@ -96,7 +96,8 @@ const meetUrl=s=>{s=(s||"").trim();if(s&&!/^https?:\/\//i.test(s))s="https://"+s
 const ext=(href,text,cls="btn")=>h("a",{className:cls,href,target:"_blank",rel:"noopener"},text);
 
 let items=new Map(),view="m",sel=null,col=null,sample=null,downloads=null,loaded=false;
-const queue=new Map(),pending=new Map(),waiting=new Set();
+const queue=new Map(),pending=new Map(),waiting=new Set(),failed=new Set();
+const saveNote=()=>note(failed.size?"Perubahan belum tersimpan. Unduh notulen sebagai cadangan, cek koneksi, lalu ubah sekali lagi.":"");
 const all=t=>[...items.values()].filter(x=>x.type===t);
 
 function note(msg){$("notice").textContent=msg||""}
@@ -105,7 +106,7 @@ function write(id){
   waiting.add(id);
   pending.set(id,(pending.get(id)||0)+1);
   const next=(queue.get(id)||Promise.resolve()).then(()=>{waiting.delete(id);return items.has(id)?col.doc(id).set(items.get(id)):col.doc(id).delete()})
-    .then(()=>note(""),()=>note("Perubahan belum tersimpan. Cek koneksi, lalu ubah sekali lagi.")).finally(()=>pending.set(id,pending.get(id)-1));
+    .then(()=>{failed.delete(id);saveNote()},()=>{failed.add(id);saveNote()}).finally(()=>pending.set(id,pending.get(id)-1));
   queue.set(id,next);
 }
 function put(x){items.set(x.id,x);write(x.id)}
@@ -137,14 +138,14 @@ function taskForm(rapat){
     h("div",{className:"cols3"},
       h("div",null,...field("Penanggung jawab","siapa",{maxLength:80})),
       h("div",null,...field("Tenggat","tenggat",{type:"date"}))),
-    h("div",{className:"row"},h("button",{type:"submit"},"Tambah tugas")));
+    h("div",{className:"row"},h("button",{type:"submit",disabled:!loaded},"Tambah tugas")));
 }
 
 function meetingForm(m){
   const now=new Date(Date.now()+3600000);now.setMinutes(0);
   const d=m||{judul:"",mulai:stamp(now),durasi:30,lokasi:"",link:"",peserta:"",agenda:"",catatan:"",recap:null};
   return h("form",{onsubmit:e=>{e.preventDefault();const f=e.target.elements,id=m?m.id:uid();
-      put({...d,id,type:"meeting",judul:f.judul.value.trim(),mulai:f.tgl.value+"T"+f.jam.value,durasi:+f.durasi.value,
+      put({...d,...items.get(id),id,type:"meeting",judul:f.judul.value.trim(),mulai:f.tgl.value+"T"+f.jam.value,durasi:+f.durasi.value,
         lokasi:f.lokasi.value.trim(),link:meetUrl(f.link.value),peserta:f.peserta.value.trim(),agenda:f.agenda.value.trim()});go("m",id)}},
     h("h2",null,m?"Ubah rapat":"Rapat baru"),
     ...field("Judul rapat","judul",{required:true,pattern:".*\\S.*",value:d.judul,maxLength:150}),
@@ -218,7 +219,7 @@ function meetingView(m){
       downloads&&h("button",{onclick:async()=>{
         try{await downloads.save({filename:"pengingat-rapat.ics",data:ics(m)});note("")}
         catch(e){if(e.code!=="declined")note("File pengingat tidak bisa diunduh di sini. Pakai tombol Google Calendar.")}}},"Unduh pengingat (.ics)"),
-      h("button",{onclick:()=>{$("detail").replaceChildren(back(),meetingForm(m))}},"Ubah rapat")),
+      h("button",{onclick:()=>{$("detail").replaceChildren(back(),meetingForm(items.get(m.id)))}},"Ubah rapat")),
     m.link&&h("p",{className:"muted pre"},m.link),
     m.agenda&&h("h3",null,"Agenda"),m.agenda&&h("p",{className:"pre"},m.agenda),
     h("h3",null,"Notulen"),
@@ -256,7 +257,7 @@ function meetingList(){
   const row=m=>h("li",null,h("button",{className:"item",ariaCurrent:String(sel===m.id),onclick:()=>go("m",m.id)},
     h("span",{className:"time"},m.mulai.slice(11),h("span",{className:"muted",style:"display:block"},fmt(m.mulai,{day:"numeric",month:"short"}))),
     h("span",null,h("b",null,m.judul),h("span",{className:"muted"},m.lokasi?m.lokasi+" · ":"",m.recap?"Sudah ada recap":end(m)<now?"Belum ada recap":m.durasi+" menit"))));
-  return [h("button",{className:"primary",onclick:()=>go("m","new")},"Tambah rapat"),
+  return [h("button",{className:"primary",disabled:!loaded,onclick:()=>go("m","new")},"Tambah rapat"),
     !loaded&&h("p",{className:"muted"},"Memuat rapat…"),
     loaded&&!ms.length&&h("p",null,"Belum ada rapat. Tambahkan rapat pertama untuk mulai mencatat agenda dan recap."),
     up.length>0&&h("h3",null,"Akan datang"),h("ul",null,...up.map(row)),
@@ -314,14 +315,14 @@ render();
   col=db.collection("data/users/"+id);
   const timer=setTimeout(()=>note("Data belum termuat. Cek koneksi, lalu muat ulang halaman."),10000);
   col.onSnapshot(q=>{
-    clearTimeout(timer);note("");loaded=true;
+    clearTimeout(timer);saveNote();loaded=true;
     const next=new Map(q.docs.map(d=>[d.id,{...d.data(),id:d.id}]));
     // perubahan lokal yang masih antre menang atas snapshot
-    for(const[k,n]of pending)if(n>0)items.has(k)?next.set(k,items.get(k)):next.delete(k);
+    for(const[k,n]of pending)if(n>0||failed.has(k))items.has(k)?next.set(k,items.get(k)):next.delete(k);
     // gema dari simpanan sendiri tidak merender ulang, supaya klik yang sedang berlangsung tidak hilang
-    const same=loadedData&&canon(next)===canon(items);
+    const loadedNow=loadedData,same=loadedData&&canon(next)===canon(items);
     items=next;loadedData=true;
-    if(same||typing())remind();else render();
+    if(loadedNow&&(same||typing()))remind();else render();
   },()=>{clearTimeout(timer);note("Data tidak bisa dimuat. Muat ulang halaman untuk mencoba lagi.")});
 })();
 </script>
